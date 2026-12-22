@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 /// Pause between the paste and Enter, so the program sees them apart.
-pub const PASTE_GAP: Duration = Duration::from_millis(200);
+pub const PASTE_GAP: Duration = Duration::from_millis(1500);
 /// Pause between keys, so ESC then x isn't read as alt+x.
 const KEY_GAP: Duration = Duration::from_millis(30);
 /// A program whose output stopped this long ago has finished drawing (`ready: quiet`).
@@ -551,7 +551,7 @@ impl Core {
                     ));
                 }
                 let screen = st.screens.get(&id).expect("live terminal has a screen");
-                // A template may say how its agent submits (default: Enter after 200 ms).
+                // A template may say how its agent submits (default: Enter after 1500 ms).
                 let submit = match &t.submit {
                     Some(key) => crate::keys::encode(screen, key)?,
                     None => b"\r".to_vec(),

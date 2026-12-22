@@ -21,6 +21,8 @@ of them and take over. Exact flags: `hc <command> --help`.
   with `hc send <your address>`; its message arrives in your input as
   `<hc from="t7 review">...</hc>`. hc also tells you on its own when a child
   finishes, gets stuck on a question, errors or exits.
+  This fork waits 1500 ms between pasting and submitting by default;
+  a template's paste_gap_ms overrides it.
 - **Status.** Agents report `working`, `idle`, `done`, `blocked` (needs a
   person) or `error`. Plain programs report nothing; they are just running or
   finished. Never guess status from screen text.
