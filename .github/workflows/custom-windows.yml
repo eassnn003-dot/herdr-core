@@ -1,0 +1,129 @@
+name: Custom Windows
+
+on:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "23 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: custom-windows
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    if: github.repository == 'eassnn003-dot/herdr-core'
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream
+        id: source
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          before=$(git rev-parse HEAD)
+          git fetch --no-tags https://github.com/herdrdev/herdr-core.git master
+          git merge --no-edit FETCH_HEAD
+          after=$(git rev-parse HEAD)
+          merged=false
+          build=false
+          if [ "$before" != "$after" ]; then merged=true; fi
+          if [ "$EVENT_NAME" != schedule ] || [ "$merged" = true ]; then build=true; fi
+          echo "merged=$merged" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "sha=$after" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        if: steps.source.outputs.build == 'true'
+        with:
+          toolchain: 1.95.0
+          targets: x86_64-pc-windows-msvc
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        if: steps.source.outputs.build == 'true'
+        with:
+          version: 0.16.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: steps.source.outputs.build == 'true'
+        with:
+          key: custom-windows-release
+          cache-workspace-crates: true
+          cache-bin: false
+
+      - name: Verify custom default and formatting
+        if: steps.source.outputs.build == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fxq 'pub const PASTE_GAP: Duration = Duration::from_millis(1500);' crates/herdr-core/src/input.rs
+          cargo fmt --all -- --check
+
+      - name: Initialize Ghostty
+        if: steps.source.outputs.build == 'true'
+        shell: bash
+        run: git submodule update --init --depth 1
+
+      - name: Test input behavior
+        if: steps.source.outputs.build == 'true'
+        shell: pwsh
+        run: |
+          $env:HC_TEST_TMPDIR = Join-Path $env:RUNNER_TEMP "hc-input-tests"
+          New-Item -ItemType Directory -Force $env:HC_TEST_TMPDIR | Out-Null
+          cargo test --release --locked --target x86_64-pc-windows-msvc -p herdr-core --lib input::tests
+          if ($LASTEXITCODE) { throw "input tests failed" }
+
+      - name: Build
+        if: steps.source.outputs.build == 'true'
+        shell: pwsh
+        run: |
+          cargo build --release --locked --target x86_64-pc-windows-msvc -p herdr-core
+          if ($LASTEXITCODE) { throw "build failed" }
+
+      - name: Package Windows binaries
+        if: steps.source.outputs.build == 'true'
+        shell: pwsh
+        run: |
+          $bin = "target/x86_64-pc-windows-msvc/release/herdr-core.exe"
+          & $bin --version
+          if ($LASTEXITCODE) { throw "binary does not run" }
+          New-Item -ItemType Directory -Force stage/THIRD-PARTY-NOTICES, dist | Out-Null
+          Copy-Item $bin stage/herdr-core.exe
+          Copy-Item $bin stage/hc.exe
+          Copy-Item LICENSE, CUSTOM.md stage/
+          Copy-Item crates/herdr-core/THIRD-PARTY-NOTICES stage/THIRD-PARTY-NOTICES/herdr-core.txt
+          scripts/fetch-conpty.ps1 -Dest stage
+          Copy-Item distribution/windows/* stage/THIRD-PARTY-NOTICES/
+          tar -a -cf dist/herdr-core-gap1500-windows-x86_64.zip -C stage herdr-core.exe hc.exe conpty LICENSE THIRD-PARTY-NOTICES CUSTOM.md
+          if ($LASTEXITCODE) { throw "packaging failed" }
+
+      - name: Push tested upstream merge
+        if: steps.source.outputs.merged == 'true'
+        shell: bash
+        run: git push origin HEAD:master
+
+      - name: Publish custom release
+        if: steps.source.outputs.build == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          $versionLine = Get-Content crates/herdr-core/Cargo.toml | Select-String '^version = "([^" ]+)"$' | Select-Object -First 1
+          $version = $versionLine.Matches[0].Groups[1].Value
+          $tag = "custom-$version-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $notes = "PASTE_GAP: 1500 ms. Source: $env:BUILD_SHA. Includes herdr-core.exe, hc.exe and ConPTY. See CUSTOM.md for installation and verification."
+          gh release create $tag dist/herdr-core-gap1500-windows-x86_64.zip --repo $env:GITHUB_REPOSITORY --target $env:BUILD_SHA --title "herdr-core $version / gap1500" --notes $notes --latest
+          if ($LASTEXITCODE) { throw "release failed" }
