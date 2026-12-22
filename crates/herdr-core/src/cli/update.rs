@@ -11,9 +11,16 @@ pub(super) fn version_of(path: &std::path::Path) -> Option<String> {
 
 /// A release name for `--version`: `0.1.4` (it goes into a URL).
 pub(super) fn release_version(s: &str) -> Result<String, String> {
-    let parts: Vec<&str> = s.split('.').collect();
+    let (version, build) = s.split_once('+').map_or((s, None), |(version, build)| (version, Some(build)));
+    let parts: Vec<&str> = version.split('.').collect();
     let number = |p: &&str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
-    if parts.len() == 3 && parts.iter().all(number) {
+    let valid_build = build.is_none_or(|build| {
+        build.strip_prefix("fork.").is_some_and(|build| {
+            let parts: Vec<_> = build.split('.').collect();
+            parts.len() == 2 && parts.iter().all(number)
+        })
+    });
+    if parts.len() == 3 && parts.iter().all(number) && valid_build {
         Ok(s.into())
     } else {
         Err(format!("expected a release like 0.1.4, got {s:?}"))
@@ -23,9 +30,15 @@ pub(super) fn release_version(s: &str) -> Result<String, String> {
 /// `hc 0.1.9` is older than `hc 0.2.0`; anything unparsed is not older.
 pub(super) fn older(a: &str, b: &str) -> bool {
     let parts = |v: &str| -> Option<Vec<u64>> {
-        v.strip_prefix("hc ")?.split(['.', '-']).take(3).map(|p| p.parse().ok()).collect()
+        v.strip_prefix("hc ")?.split(['.', '-', '+']).take(3).map(|p| p.parse().ok()).collect()
     };
-    matches!((parts(a), parts(b)), (Some(a), Some(b)) if a < b)
+    let build = |v: &str| -> Option<Vec<u64>> {
+        match v.split_once("+fork.") {
+            Some((_, build)) => build.split('.').map(|part| part.parse().ok()).collect(),
+            None => Some(Vec::new()),
+        }
+    };
+    matches!((parts(a), parts(b), build(a), build(b)), (Some(a), Some(b), Some(ba), Some(bb)) if (&a, &ba) < (&b, &bb))
 }
 
 /// The installed binary can be current while a core started before it was

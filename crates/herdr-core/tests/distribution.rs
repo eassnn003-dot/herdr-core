@@ -54,7 +54,7 @@ impl Releases {
             port.is_some()
         });
         r.url = format!("http://127.0.0.1:{}", port.unwrap());
-        let dir = r.root.join("core").join(version);
+        let dir = r.root.join("herdr-core/releases/download").join(format!("custom-{version}"));
         std::fs::create_dir_all(&dir).unwrap();
         let bin_dir = Path::new(BIN).parent().unwrap();
         for t in targets {
@@ -102,9 +102,13 @@ impl Releases {
         let manifest = String::from_utf8(out.stdout)
             .unwrap()
             .replace(&format!("\"version\": \"{THIS}\""), &format!("\"version\": \"{version}\""))
-            .replace(&format!("/core/{THIS}/"), &format!("/core/{version}/"));
+            .replace(
+                &format!("/herdr-core/releases/download/custom-{THIS}/"),
+                &format!("/herdr-core/releases/download/custom-{version}/"),
+            );
         std::fs::write(dir.join("manifest.json"), &manifest).unwrap();
-        std::fs::write(r.root.join("core/latest.json"), &manifest).unwrap();
+        std::fs::create_dir_all(r.root.join("herdr-core/releases/latest/download")).unwrap();
+        std::fs::write(r.root.join("herdr-core/releases/latest/download/manifest.json"), &manifest).unwrap();
         r
     }
 }
@@ -668,7 +672,7 @@ fn hc_update_to_a_version_takes_at_least_that_one() {
 fn hc_update_never_takes_a_release_of_another_generation() {
     let mut s = Session::new();
     let r = Releases::new(&s, NEWER, &[&here()]);
-    let latest = r.root.join("core/latest.json");
+    let latest = r.root.join("herdr-core/releases/latest/download/manifest.json");
     let breaking = std::fs::read_to_string(&latest).unwrap().replace("\"generation\": 1", "\"generation\": 2");
     std::fs::write(&latest, breaking).unwrap();
     let dir = s.root.join(".local/bin");

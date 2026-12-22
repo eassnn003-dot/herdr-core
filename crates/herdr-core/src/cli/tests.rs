@@ -212,6 +212,26 @@ fn older_compares_versions_as_numbers() {
 }
 
 #[test]
+fn fork_builds_compare_numerically_without_downgrading_upstream() {
+    assert!(older("hc 0.1.23+fork.9.9", "hc 0.1.23+fork.10.1"));
+    assert!(older("hc 0.1.23+fork.10.1", "hc 0.1.23+fork.10.2"));
+    assert!(older("hc 0.1.23", "hc 0.1.23+fork.1.1"));
+    assert!(!older("hc 0.1.23+fork.1.1", "hc 0.1.23"));
+    assert!(!older("hc 0.1.23+fork.10.1", "hc 0.1.23+fork.10.1"));
+    assert!(!older("hc 0.1.24+fork.1.1", "hc 0.1.23+fork.999.1"));
+}
+
+#[test]
+fn release_versions_accept_only_numeric_fork_builds() {
+    for version in ["0.1.23", "0.1.23+fork.10.2"] {
+        assert_eq!(release_version(version), Ok(version.into()));
+    }
+    for version in ["0.1.23+fork.10", "0.1.23+fork.10.x", "0.1.23+fork.10.2/other", "0.1.23+other.10.2"] {
+        assert!(release_version(version).is_err(), "{version}");
+    }
+}
+
+#[test]
 fn labels_need_a_key() {
     assert!(Cli::try_parse_from(["hc", "label", "t1", "nokey"]).is_err());
     assert!(Cli::try_parse_from(["hc", "label", "t1", "=v"]).is_err());

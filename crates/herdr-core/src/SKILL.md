@@ -121,6 +121,15 @@ to port 80 on box's loopback (IPv4 first, then IPv6). A single port uses
 the same number on both ends. It runs until Ctrl-C or the network line ends.
 Both commands require updated Cores on both ends and do not use SSH.
 
+## Fork updates
+
+This fork's `hc update` checks `eassnn003-dot/herdr-core` GitHub Releases,
+verifies SHA256, and hands off the core while its terminals keep running.
+`hc update --version 0.1.23+fork.<run>.<attempt>` selects that fork build
+or keeps a newer installed build. A failed fork check never uses official
+releases. Package-managed cores stay with their package manager.
+Do not update or restart the person's core without their permission.
+
 ## Clean up and stay safe
 
 - Kill and remove only terminals you started, once you have their results.

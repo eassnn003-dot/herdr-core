@@ -10,7 +10,7 @@
 # HERDR_RELEASES_URL points elsewhere (tests).
 set -eu
 
-releases=${HERDR_RELEASES_URL:-https://releases.herdr.dev}
+releases=${HERDR_RELEASES_URL:-https://github.com/eassnn003-dot}
 bin=${HC_INSTALL_DIR:-$HOME/.local/bin}
 
 say() { printf '%s\n' "$*"; }
@@ -39,8 +39,8 @@ sha256() {
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp" "$bin/herdr-core.staged"' EXIT
 
-manifest="$releases/core/latest.json"
-[ -n "${HC_VERSION:-}" ] && manifest="$releases/core/$HC_VERSION/manifest.json"
+manifest="$releases/herdr-core/releases/latest/download/manifest.json"
+[ -n "${HC_VERSION:-}" ] && manifest="$releases/herdr-core/releases/download/custom-$HC_VERSION/manifest.json"
 curl -fsSL "$manifest" -o "$tmp/manifest.json" || fail "cannot reach $manifest"
 # Read without jq: the manifest is flat enough for sed once spaces are gone.
 flat=$(tr -d '\n ' < "$tmp/manifest.json")

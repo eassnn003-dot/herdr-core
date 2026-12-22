@@ -1,5 +1,5 @@
-//! Released builds on releases.herdr.dev: the list (`core/latest.json`, or
-//! `core/<version>/manifest.json` for one version) and its checked
+//! Released builds on this fork's GitHub Releases: the latest or versioned
+//! manifest.json and its checked
 //! downloads. curl, sha256sum/shasum (Windows: its own crypto) and tar do
 //! the work: no HTTP or crypto code in hc for something run this rarely.
 
@@ -24,13 +24,13 @@ pub struct Target {
 
 fn base() -> String {
     std::env::var("HERDR_RELEASES_URL")
-        .unwrap_or_else(|_| "https://releases.herdr.dev".into())
+        .unwrap_or_else(|_| "https://github.com/eassnn003-dot".into())
         .trim_end_matches('/')
         .into()
 }
 
 fn unavailable(why: String) -> RpcError {
-    RpcError::new("unavailable", why, "check your connection; the releases are at releases.herdr.dev")
+    RpcError::new("unavailable", why, "check your connection; releases: github.com/eassnn003-dot/herdr-core/releases")
 }
 
 fn curl(url: &str, to: &Path) -> Result<(), RpcError> {
@@ -49,14 +49,16 @@ fn curl(url: &str, to: &Path) -> Result<(), RpcError> {
 
 /// The latest release's list, or one version's.
 pub fn manifest(version: Option<&str>, scratch: &Path) -> Result<Manifest, RpcError> {
-    let url = match version {
-        Some(v) => format!("{}/core/{v}/manifest.json", base()),
-        None => format!("{}/core/latest.json", base()),
-    };
+    let url = manifest_url(&base(), version);
     let file = scratch.join("manifest.json");
     curl(&url, &file)?;
     let bytes = std::fs::read(&file).map_err(|e| unavailable(e.to_string()))?;
     serde_json::from_slice(&bytes).map_err(|e| unavailable(format!("{url} is not a release list: {e}")))
+}
+
+fn manifest_url(base: &str, version: Option<&str>) -> String {
+    let release = version.map_or_else(|| "latest/download".into(), |version| format!("download/custom-{version}"));
+    format!("{base}/herdr-core/releases/{release}/manifest.json")
 }
 
 /// Windows' own tar opens zips; Git Bash's GNU tar, often first on PATH there, can't.
@@ -145,4 +147,22 @@ impl Drop for Scratch {
 /// This machine as release targets name it: `linux-x86_64`, `macos-aarch64`.
 pub fn this_target() -> String {
     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manifests_use_the_core_fork_and_exact_build_tags() {
+        let base = "https://github.com/eassnn003-dot";
+        assert_eq!(
+            manifest_url(base, None),
+            "https://github.com/eassnn003-dot/herdr-core/releases/latest/download/manifest.json"
+        );
+        assert_eq!(
+            manifest_url(base, Some("0.1.23+fork.10.2")),
+            "https://github.com/eassnn003-dot/herdr-core/releases/download/custom-0.1.23+fork.10.2/manifest.json"
+        );
+    }
 }

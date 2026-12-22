@@ -1,6 +1,6 @@
 # Installs herdr-core (hc) on Windows, or updates it:
 #
-#   powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
+#   powershell -c "irm https://github.com/eassnn003-dot/herdr-core/releases/latest/download/install.ps1 | iex"
 #
 # Into %LOCALAPPDATA%\Programs\herdr-core (herdr-core.exe, Microsoft's
 # ConPTY beside it), added to your PATH, with hc.exe linked to it only if no
@@ -23,7 +23,7 @@ $ProgressPreference = "SilentlyContinue"
 # throw, not exit: under `irm | iex`, exit would close the person's window.
 function Fail($why) { throw "hc: $why" }
 
-$releases = if ($env:HERDR_RELEASES_URL) { $env:HERDR_RELEASES_URL.TrimEnd("/") } else { "https://releases.herdr.dev" }
+$releases = if ($env:HERDR_RELEASES_URL) { $env:HERDR_RELEASES_URL.TrimEnd("/") } else { "https://github.com/eassnn003-dot" }
 $dir = if ($env:HC_INSTALL_DIR) { $env:HC_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\herdr-core" }
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($arch -ne "AMD64") { Fail "no build for $arch Windows yet (x64 only)" }
@@ -40,7 +40,7 @@ try {
   if ($zip) {
     Copy-Item $zip "$tmp\hc.zip"
   } else {
-    $manifest = if ($env:HC_VERSION) { "$releases/core/$($env:HC_VERSION)/manifest.json" } else { "$releases/core/latest.json" }
+    $manifest = if ($env:HC_VERSION) { "$releases/herdr-core/releases/download/custom-$($env:HC_VERSION)/manifest.json" } else { "$releases/herdr-core/releases/latest/download/manifest.json" }
     curl.exe -fsSL $manifest -o "$tmp\manifest.json"
     if ($LASTEXITCODE) { Fail "cannot reach $manifest" }
     $m = Get-Content -Raw "$tmp\manifest.json" | ConvertFrom-Json
@@ -100,7 +100,7 @@ try {
     if (($env:Path -split ";") -notcontains $dir) { $env:Path += ";$dir" }
     Write-Host "Agents: hc --skill. People: hc --help."
 } finally {
-    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    Move-Item -LiteralPath $tmp -Destination (Join-Path ([IO.Path]::GetTempPath()) ("hc-install-retired-" + [guid]::NewGuid().ToString("N")))
     if ($zip) { Remove-Item -Force $zip, $PSCommandPath -ErrorAction SilentlyContinue }
 }
 } @args
