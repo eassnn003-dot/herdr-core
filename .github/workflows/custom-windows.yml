@@ -34,6 +34,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           before=$(git rev-parse HEAD)
+          git update-index --chmod=+x distribution/install.sh scripts/manifest
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: restore executable distribution scripts [skip ci]"
+          fi
           git fetch --no-tags https://github.com/herdrdev/herdr-core.git master
           git merge --no-edit FETCH_HEAD
           after=$(git rev-parse HEAD)
@@ -77,6 +81,30 @@ jobs:
         shell: bash
         run: git submodule update --init --depth 1
 
+      - name: Stamp custom build version
+        if: steps.source.outputs.build == 'true'
+        shell: pwsh
+        run: |
+          $path = "crates/herdr-core/Cargo.toml"
+          $cargo = Get-Content -Raw $path
+          $upstream = [regex]::Match($cargo, '(?m)^version = "([^"]+)"').Groups[1].Value.Split('+')[0]
+          $version = "$upstream+fork.$env:GITHUB_RUN_ID.$env:GITHUB_RUN_ATTEMPT"
+          $cargo = [regex]::Replace($cargo, '(?m)(^version = ")[^"]+(")', ('${1}' + $version + '${2}'))
+          $lock = Get-Content -Raw Cargo.lock
+          $lock = [regex]::Replace($lock, '(?m)(^name = "herdr-core"\r?\nversion = ")[^"]+(")', ('${1}' + $version + '${2}'))
+          [IO.File]::WriteAllText((Join-Path $PWD $path), $cargo)
+          [IO.File]::WriteAllText((Join-Path $PWD 'Cargo.lock'), $lock)
+          "HERDR_CUSTOM_VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Test fork updates
+        if: steps.source.outputs.build == 'true'
+        shell: pwsh
+        run: |
+          cargo test --release --locked --target x86_64-pc-windows-msvc -p herdr-core --lib releases::tests
+          if ($LASTEXITCODE) { throw "release tests failed" }
+          cargo test --release --locked --target x86_64-pc-windows-msvc -p herdr-core --lib cli::tests
+          if ($LASTEXITCODE) { throw "CLI tests failed" }
+
       - name: Test input behavior
         if: steps.source.outputs.build == 'true'
         shell: pwsh
@@ -98,8 +126,8 @@ jobs:
         shell: pwsh
         run: |
           $bin = "target/x86_64-pc-windows-msvc/release/herdr-core.exe"
-          & $bin --version
-          if ($LASTEXITCODE) { throw "binary does not run" }
+          $actual = (& $bin --version).Trim()
+          if ($LASTEXITCODE -or $actual -ne "hc $env:HERDR_CUSTOM_VERSION") { throw "binary version mismatch: $actual" }
           New-Item -ItemType Directory -Force stage/THIRD-PARTY-NOTICES, dist | Out-Null
           Copy-Item $bin stage/herdr-core.exe
           Copy-Item $bin stage/hc.exe
@@ -109,6 +137,14 @@ jobs:
           Copy-Item distribution/windows/* stage/THIRD-PARTY-NOTICES/
           tar -a -cf dist/herdr-core-gap1500-windows-x86_64.zip -C stage herdr-core.exe hc.exe conpty LICENSE THIRD-PARTY-NOTICES CUSTOM.md
           if ($LASTEXITCODE) { throw "packaging failed" }
+          $version = $env:HERDR_CUSTOM_VERSION
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/custom-$version/herdr-core-gap1500-windows-x86_64.zip"
+          $sha = (Get-FileHash dist/herdr-core-gap1500-windows-x86_64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $generation = [int][regex]::Match((Get-Content -Raw crates/herdr-core/src/api.rs), 'pub const GENERATION: u32 = (\d+);').Groups[1].Value
+          @{ version = $version; generation = $generation; targets = @{ 'windows-x86_64' = @{ url = $url; sha256 = $sha } } } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 dist/manifest.json
+          Copy-Item distribution/install.ps1 dist/install.ps1
+          git restore -- crates/herdr-core/Cargo.toml Cargo.lock
+          if ($LASTEXITCODE) { throw "restoring source versions failed" }
 
       - name: Push tested upstream merge
         if: steps.source.outputs.merged == 'true'
@@ -122,9 +158,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUILD_SHA: ${{ steps.source.outputs.sha }}
         run: |
-          $versionLine = Get-Content crates/herdr-core/Cargo.toml | Select-String '^version = "([^" ]+)"$' | Select-Object -First 1
-          $version = $versionLine.Matches[0].Groups[1].Value
-          $tag = "custom-$version-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $version = $env:HERDR_CUSTOM_VERSION
+          $tag = "custom-$version"
           $notes = "PASTE_GAP: 1500 ms. Source: $env:BUILD_SHA. Includes herdr-core.exe, hc.exe and ConPTY. See CUSTOM.md for installation and verification."
-          gh release create $tag dist/herdr-core-gap1500-windows-x86_64.zip --repo $env:GITHUB_REPOSITORY --target $env:BUILD_SHA --title "herdr-core $version / gap1500" --notes $notes --latest
+          gh release create $tag dist/herdr-core-gap1500-windows-x86_64.zip dist/manifest.json dist/install.ps1 --repo $env:GITHUB_REPOSITORY --target $env:BUILD_SHA --title "herdr-core $version / gap1500" --notes $notes --draft
           if ($LASTEXITCODE) { throw "release failed" }
+          gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest
+          if ($LASTEXITCODE) { throw "publishing release failed" }
