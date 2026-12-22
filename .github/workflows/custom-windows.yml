@@ -49,6 +49,7 @@ jobs:
         if: steps.source.outputs.build == 'true'
         with:
           toolchain: 1.95.0
+          components: rustfmt
           targets: x86_64-pc-windows-msvc
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
