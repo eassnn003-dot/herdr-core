@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs herdr-core (hc), or updates it:
 #
-#   curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+#   curl -fsSL https://github.com/eassnn003-dot/herdr-core/releases/latest/download/install.sh | sh
 #
 # Into ~/.local/bin/herdr-core, with `hc` beside it only if no `hc` exists
 # (some window managers ship one). An hc that is already there is swapped
